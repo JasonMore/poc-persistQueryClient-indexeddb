@@ -46,6 +46,31 @@ const persistOptions = {
   },
 }
 
+function MockTodos({ list, title }) {
+  const queryKey = ['todos', list]
+  const { data, error, isPending } = useQuery({
+    queryKey,
+    staleTime: Infinity,
+    retry: false,
+    async queryFn({ signal }) {
+      const { startMockWorker } = await import('./mocks.js')
+      await startMockWorker()
+      const response = await fetch(`/api/todos/${list}`, { signal })
+      if (!response.ok) throw new Error(`Request failed (${response.status}).`)
+      return response.json()
+    },
+  })
+
+  return (
+    <section>
+      <h2>{title} <code>{JSON.stringify(queryKey)}</code></h2>
+      {isPending && <p role="status">Loading {list} todos…</p>}
+      {error && <p role="alert">Could not load {list} todos: {error.message}</p>}
+      {data && <ul>{data.map((text) => <li key={text}>{text}</li>)}</ul>}
+    </section>
+  )
+}
+
 function App() {
   const restoring = useIsRestoring()
   const error = useSyncExternalStore(subscribe, () => storageError)
@@ -63,6 +88,7 @@ function App() {
 
   return (
     <>
+      <h2>Local <code>{JSON.stringify(todoKey)}</code></h2>
       <form onSubmit={add}>
         <input aria-label="New todo" name="todo" placeholder="New todo" required disabled={restoring} />
         <button disabled={restoring}>Add</button>
@@ -83,6 +109,8 @@ function App() {
           </li>
         ))}
       </ul>
+      <MockTodos list="work" title="Work" />
+      <MockTodos list="personal" title="Personal" />
     </>
   )
 }
