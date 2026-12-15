@@ -2,8 +2,9 @@
 
 A small React app that adds, completes, and deletes local todos. It uses
 [TanStack Query persistence](https://tanstack.com/query/latest/docs/framework/react/plugins/persistQueryClient)
-to save the query cache in IndexedDB. [MSW](https://mswjs.io/) answers the work
-and personal todo requests in the browser. There is no backend.
+to save the Local and Work query results in IndexedDB. Personal stays in memory.
+[MSW](https://mswjs.io/) answers Work and Personal requests in the browser.
+There is no backend.
 
 ## Run locally
 
@@ -17,10 +18,14 @@ npm run dev
 1. Open [http://127.0.0.1:4179/](http://127.0.0.1:4179/). The page shows three
    keys: `["todos"]`, `["todos","work"]`, and `["todos","personal"]`.
 2. Add a local todo and wait for both mock lists to appear. In Chrome DevTools,
-   open **Application > IndexedDB > todo-prototype > cache**. The `react-query`
-   record holds all three keys in `clientState.queries`.
-3. Clear the **Network** log and reload. All three lists restore from IndexedDB
-   without new requests to `/api/todos/work` or `/api/todos/personal`.
+   open **Application > IndexedDB > todo-prototype > cache**. The store
+   has one row per saved query hash (`["todos"]` and `["todos","work"]`)
+   plus the `react-query:meta` row. Use **Refresh** in the IndexedDB view if the
+   rows do not appear. Personal has no row.
+3. Clear the **Network** log and reload. Local and Work restore from IndexedDB.
+   The page requests `/api/todos/personal` again, but not `/api/todos/work`.
 
 Data stays in the same browser profile and origin (scheme, host, and port).
-Clearing site data deletes the local todos and makes the mock lists fetch again.
+On the first load after an upgrade, the app replaces the old `react-query`
+record with separate rows for Local and Work. It does not restore Personal
+from the old record. Clearing site data deletes the local todos.

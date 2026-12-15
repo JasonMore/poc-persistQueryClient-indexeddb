@@ -1,13 +1,13 @@
 import React, { useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
-import { QueryClient, useIsRestoring, useQuery } from '@tanstack/react-query'
+import { defaultShouldDehydrateQuery, hashKey, QueryClient, useIsRestoring, useQuery } from '@tanstack/react-query'
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
-import { createStore, del, get, set } from 'idb-keyval'
+import { createTodoPersister } from './todo-persister.js'
 
 const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } })
 const todoKey = ['todos']
-const store = createStore('todo-prototype', 'cache')
-const cacheKey = 'react-query'
+const workKey = ['todos', 'work']
+const personalKey = ['todos', 'personal']
 const empty = []
 let storageError = ''
 const listeners = new Set()
@@ -25,31 +25,17 @@ function reportStorageError(message, error) {
 
 const persistOptions = {
   maxAge: Infinity,
-  persister: {
-    async persistClient(cache) {
-      try {
-        await set(cacheKey, cache, store)
-      } catch (error) {
-        reportStorageError('Could not save your todos to IndexedDB.', error)
-      }
-    },
-    async restoreClient() {
-      try {
-        return await get(cacheKey, store)
-      } catch (error) {
-        reportStorageError('Could not read your todos from IndexedDB.', error)
-        // A read failure does not mean the stored data should be deleted.
-        return undefined
-      }
-    },
-    removeClient: () => del(cacheKey, store),
+  dehydrateOptions: {
+    shouldDehydrateQuery: (query) => query.meta?.persist === true && defaultShouldDehydrateQuery(query),
   },
+  persister: createTodoPersister([todoKey, workKey].map(hashKey), reportStorageError),
 }
 
-function MockTodos({ list, title }) {
-  const queryKey = ['todos', list]
+function MockTodos({ queryKey, persist, title }) {
+  const [, list] = queryKey
   const { data, error, isPending } = useQuery({
     queryKey,
+    meta: { persist },
     staleTime: Infinity,
     retry: false,
     async queryFn({ signal }) {
@@ -64,6 +50,7 @@ function MockTodos({ list, title }) {
   return (
     <section>
       <h2>{title} <code>{JSON.stringify(queryKey)}</code></h2>
+      <p>{persist ? 'Saved in IndexedDB' : 'Memory only. Fetches on reload.'}</p>
       {isPending && <p role="status">Loading {list} todos…</p>}
       {error && <p role="alert">Could not load {list} todos: {error.message}</p>}
       {data && <ul>{data.map((text) => <li key={text}>{text}</li>)}</ul>}
@@ -74,7 +61,7 @@ function MockTodos({ list, title }) {
 function App() {
   const restoring = useIsRestoring()
   const error = useSyncExternalStore(subscribe, () => storageError)
-  const { data: todos = empty } = useQuery({ queryKey: todoKey, enabled: false })
+  const { data: todos = empty } = useQuery({ queryKey: todoKey, enabled: false, meta: { persist: true } })
   const update = (edit) => client.setQueryData(todoKey, (previous = empty) => edit(previous))
 
   function add(event) {
@@ -89,6 +76,7 @@ function App() {
   return (
     <>
       <h2>Local <code>{JSON.stringify(todoKey)}</code></h2>
+      <p>Saved in IndexedDB</p>
       <form onSubmit={add}>
         <input aria-label="New todo" name="todo" placeholder="New todo" required disabled={restoring} />
         <button disabled={restoring}>Add</button>
@@ -109,8 +97,8 @@ function App() {
           </li>
         ))}
       </ul>
-      <MockTodos list="work" title="Work" />
-      <MockTodos list="personal" title="Personal" />
+      <MockTodos queryKey={workKey} title="Work" persist />
+      <MockTodos queryKey={personalKey} title="Personal" persist={false} />
     </>
   )
 }
