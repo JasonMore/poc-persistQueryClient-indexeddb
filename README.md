@@ -28,4 +28,14 @@ npm run dev
 Data stays in the same browser profile and origin (scheme, host, and port).
 On the first load after an upgrade, the app replaces the old `react-query`
 record with separate rows for Local and Work. It does not restore Personal
-from the old record. Clearing site data deletes the local todos.
+from the old record.
+
+Zod checks the saved keys, metadata, and query data before the app restores
+them. The app upgrades Local v1 items from `text` to `title` and writes them
+back as v2. Both the old record and unversioned Local rows use the v1 format.
+DevTools shows each row's `version` and its data under `state.data`.
+
+If Local data or the cache metadata is invalid, the app keeps the original
+IndexedDB records and disables local editing. An invalid Work row is discarded
+when the rest of the cache is valid. The app requests Work again from MSW.
+Clearing site data deletes the local todos.

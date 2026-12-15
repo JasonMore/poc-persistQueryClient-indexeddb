@@ -1,15 +1,13 @@
 import React, { useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
-import { defaultShouldDehydrateQuery, hashKey, QueryClient, useIsRestoring, useQuery } from '@tanstack/react-query'
+import { defaultShouldDehydrateQuery, QueryClient, useIsRestoring, useQuery } from '@tanstack/react-query'
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
 import { createTodoPersister } from './todo-persister.js'
+import { personalKey, todoKey, workKey } from './todo-cache.js'
 
 const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } })
-const todoKey = ['todos']
-const workKey = ['todos', 'work']
-const personalKey = ['todos', 'personal']
 const empty = []
-let storageError = ''
+let storage = { message: '', readOnly: false }
 const listeners = new Set()
 
 function subscribe(listener) {
@@ -17,9 +15,9 @@ function subscribe(listener) {
   return () => listeners.delete(listener)
 }
 
-function reportStorageError(message, error) {
+function reportStorageError(message, error, readOnly = false) {
   console.error(message, error)
-  storageError = message
+  storage = { message, readOnly }
   for (const listener of listeners) listener()
 }
 
@@ -28,7 +26,7 @@ const persistOptions = {
   dehydrateOptions: {
     shouldDehydrateQuery: (query) => query.meta?.persist === true && defaultShouldDehydrateQuery(query),
   },
-  persister: createTodoPersister([todoKey, workKey].map(hashKey), reportStorageError),
+  persister: createTodoPersister(reportStorageError),
 }
 
 function MockTodos({ queryKey, persist, title }) {
@@ -60,16 +58,16 @@ function MockTodos({ queryKey, persist, title }) {
 
 function App() {
   const restoring = useIsRestoring()
-  const error = useSyncExternalStore(subscribe, () => storageError)
+  const { message, readOnly } = useSyncExternalStore(subscribe, () => storage)
   const { data: todos = empty } = useQuery({ queryKey: todoKey, enabled: false, meta: { persist: true } })
   const update = (edit) => client.setQueryData(todoKey, (previous = empty) => edit(previous))
 
   function add(event) {
     event.preventDefault()
     const form = event.currentTarget
-    const text = new FormData(form).get('todo')?.trim()
-    if (!text) return
-    update((items) => [...items, { id: crypto.randomUUID(), text, done: false }])
+    const title = new FormData(form).get('todo')?.trim()
+    if (!title || readOnly) return
+    update((items) => [...items, { id: crypto.randomUUID(), title, done: false }])
     form.reset()
   }
 
@@ -78,22 +76,22 @@ function App() {
       <h2>Local <code>{JSON.stringify(todoKey)}</code></h2>
       <p>Saved in IndexedDB</p>
       <form onSubmit={add}>
-        <input aria-label="New todo" name="todo" placeholder="New todo" required disabled={restoring} />
-        <button disabled={restoring}>Add</button>
+        <input aria-label="New todo" name="todo" placeholder="New todo" required disabled={restoring || readOnly} />
+        <button disabled={restoring || readOnly}>Add</button>
       </form>
-      {error && <p role="alert">{error}</p>}
-      {restoring ? <p role="status">Loading todos…</p> : todos.length === 0 && <p>No todos yet.</p>}
+      {message && <p role="alert">{message}</p>}
+      {restoring ? <p role="status">Loading todos…</p> : !readOnly && todos.length === 0 && <p>No todos yet.</p>}
       <ul>
-        {todos.map(({ id, text, done }) => (
+        {todos.map(({ id, title, done }) => (
           <li key={id}>
             <label>
               <input type="checkbox" checked={done} onChange={(event) => {
                 const checked = event.currentTarget.checked
                 update((items) => items.map((item) => item.id === id ? { ...item, done: checked } : item))
               }} />
-              <span>{text}</span>
+              <span>{title}</span>
             </label>
-            <button type="button" aria-label={`Delete ${text}`} onClick={() => update((items) => items.filter((item) => item.id !== id))}>Delete</button>
+            <button type="button" aria-label={`Delete ${title}`} onClick={() => update((items) => items.filter((item) => item.id !== id))}>Delete</button>
           </li>
         ))}
       </ul>

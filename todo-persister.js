@@ -1,7 +1,7 @@
 import { createStore } from 'idb-keyval'
+import { decodeTodoCache, localHash, metadataKey } from './todo-cache.js'
 
 const cacheStore = createStore('todo-prototype', 'cache')
-const metadataKey = 'react-query:meta'
 
 function transact(operation) {
   return cacheStore('readwrite', (store) => new Promise((resolve, reject) => {
@@ -27,10 +27,12 @@ function transact(operation) {
 function replaceSnapshot(store, { timestamp, buster, clientState: { mutations, queries } }) {
   store.clear()
   store.put({ timestamp, buster, mutations }, metadataKey)
-  for (const query of queries) store.put(query, query.queryHash)
+  for (const query of queries) {
+    store.put({ ...query, version: query.queryHash === localHash ? 2 : 1 }, query.queryHash)
+  }
 }
 
-export function createTodoPersister(legacyHashes, reportError) {
+export function createTodoPersister(reportError) {
   let restoreFailed = false
 
   return {
@@ -45,34 +47,31 @@ export function createTodoPersister(legacyHashes, reportError) {
     async restoreClient() {
       try {
         return await transact((store, run) => {
+          const keys = store.getAllKeys()
           const request = store.getAll()
           request.onsuccess = () => run(() => {
-            const rows = request.result
-            const metadata = rows.find((row) => 'mutations' in row)
-            if (metadata) {
-              const { timestamp, buster, mutations } = metadata
-              const queries = rows.filter((row) => 'queryHash' in row)
-              return { timestamp, buster, clientState: { mutations, queries } }
+            const rows = new Map(keys.result.map((key, index) => [key, request.result[index]]))
+            if (!rows.size) return undefined
+
+            const { snapshot, localError, workError } = decodeTodoCache(rows)
+            if (workError) console.warn('Could not restore the Work cache. It will be fetched again.', workError)
+            if (localError) {
+              restoreFailed = true
+              reportError('Could not restore your local todos. The original cache is unchanged. Local editing is disabled.', localError, true)
+            } else {
+              replaceSnapshot(store, snapshot)
             }
-
-            const legacy = rows.find((row) => 'clientState' in row)
-            if (!legacy) return undefined
-
-            const queries = legacy.clientState.queries
-              .filter((query) => query.state.status === 'success' && legacyHashes.includes(query.queryHash))
-              .map((query) => ({ ...query, meta: { ...query.meta, persist: true } }))
-            const migrated = { ...legacy, clientState: { ...legacy.clientState, queries } }
-            replaceSnapshot(store, migrated)
-            return migrated
+            return snapshot
           })
         })
       } catch (error) {
         // Do not replace saved data with an incomplete cache after a read failure.
         restoreFailed = true
-        reportError('Could not restore your todos from IndexedDB.', error)
+        reportError('Could not read the todo cache. The original cache is unchanged. Local editing is disabled.', error, true)
       }
     },
     async removeClient() {
+      if (restoreFailed) return
       try {
         await transact((store) => { store.clear() })
       } catch (error) {
