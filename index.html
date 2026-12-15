@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Todos</title>
+    <style>
+      body { color-scheme: light dark; font: 1rem system-ui; margin: 2rem auto; max-width: 32rem; padding: 0 1rem; }
+      form, li { display: flex; align-items: center; gap: .5rem; }
+      form input { flex: 1; min-width: 0; }
+      input, button { font: inherit; }
+      ul { padding: 0; }
+      li { margin-block: .6rem; justify-content: space-between; }
+      li label { overflow-wrap: anywhere; }
+      :checked + span { text-decoration: line-through; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Todos</h1>
+      <div id="app"><p>Loading todos…</p></div>
+    </main>
+    <script type="module" src="/src.jsx"></script>
+  </body>
+</html>
